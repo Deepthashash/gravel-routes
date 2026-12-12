@@ -1,6 +1,6 @@
 {
-  "name": "Gravel Route Finder",
-  "short_name": "Gravel Routes",
+  "name": "Cycle Route Finder",
+  "short_name": "Cycle Routes",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#121a15",

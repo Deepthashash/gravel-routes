@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Gravel Route Finder</title>
+<title>Cycle Route Finder</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1f4d33">
 <link rel="icon" href="icon-192.png">
@@ -71,8 +71,8 @@ body.riding #app{grid-template-rows:100vh;grid-template-columns:minmax(0,1fr)}
 <div id="app">
   <div id="map"></div>
   <section id="panel">
-    <h1>Gravel Route Finder</h1>
-    <p class="sub">Pick a start and a distance. The app draws several loops, checks the surface of every stretch, and ranks them by how much gravel they have.</p>
+    <h1>Cycle Route Finder</h1>
+    <p class="sub">Pick a start and a distance. The app draws several loops, checks the surface of every stretch, and ranks them for your riding style: gravel, MTB, road, quiet lanes, touring or family rides.</p>
 
     <label for="q">Start point</label>
     <div class="row">
@@ -91,8 +91,11 @@ body.riding #app{grid-template-rows:100vh;grid-template-columns:minmax(0,1fr)}
         <label for="style">Riding style</label>
         <select id="style">
           <option value="gravel">Gravel mix</option>
-          <option value="dirt">Max dirt</option>
-          <option value="road">Quiet roads</option>
+          <option value="dirt">MTB / max dirt</option>
+          <option value="fast">Road bike (fast tarmac)</option>
+          <option value="road">Quiet back roads</option>
+          <option value="touring">Touring / long ride</option>
+          <option value="safe">Family / safest</option>
         </select>
       </div>
       <div>
@@ -148,12 +151,18 @@ const CATS = {
   paved: {label:'Paved lane', color:'#4a6fa5'},
   main:  {label:'Main road', color:'#d62839'}
 };
-const PROFILES = { gravel:['trekking-ignore-cr','trekking'], dirt:['shortest'], road:['fastbike-lowtraffic','fastbike'] };
-const WEIGHTS = {
-  gravel:{gravel:1, trail:.7, minor:.25, paved:0, main:-.9},
-  dirt:  {gravel:1, trail:1, minor:.2, paved:0, main:-1},
-  road:  {gravel:.1, trail:-.5, minor:.6, paved:.6, main:-1}
+// Each riding style: BRouter profiles to try, scoring weights per surface type,
+// average speed (km/h) for the time estimate, slider range [min, max, default],
+// and which surface types make up its headline stat.
+const MODES = {
+  gravel: {profiles:['trekking-ignore-cr','trekking'], w:{gravel:1, trail:.7, minor:.25, paved:0, main:-.9}, kmh:16, range:[10,150,45], stat:['gravel','trail'], statLabel:'gravel'},
+  dirt:   {profiles:['shortest'], w:{gravel:1, trail:1, minor:.2, paved:0, main:-1}, kmh:12, range:[5,100,30], stat:['gravel','trail'], statLabel:'dirt'},
+  fast:   {profiles:['fastbike-asia-pacific','fastbike'], w:{gravel:-1.2, trail:-1.5, minor:.2, paved:1, main:-.3}, kmh:25, range:[20,200,60], stat:['paved'], statLabel:'paved'},
+  road:   {profiles:['fastbike-lowtraffic','fastbike'], w:{gravel:.1, trail:-.5, minor:.6, paved:.6, main:-1}, kmh:18, range:[10,150,40], stat:['paved','minor'], statLabel:'quiet roads'},
+  touring:{profiles:['trekking'], w:{gravel:.1, trail:-.6, minor:.5, paved:.7, main:-.6}, kmh:17, range:[30,200,80], stat:['paved','minor'], statLabel:'quiet roads'},
+  safe:   {profiles:['safety','trekking'], w:{gravel:.1, trail:-.4, minor:.6, paved:.8, main:-1.6}, kmh:13, range:[5,60,20], stat:['paved','minor'], statLabel:'quiet roads'}
 };
+const mode = k => MODES[k] || MODES.gravel;
 
 // ---------- state ----------
 const prefs = store.get('grf-prefs', {});
@@ -184,14 +193,24 @@ $('startName').textContent = start.name;
 
 // ---------- inputs ----------
 const dist = $('dist');
-if(prefs.dist) dist.value = prefs.dist;
 if(prefs.style) $('style').value = prefs.style;
 if(prefs.dir) $('dir').value = prefs.dir;
 if(prefs.count) $('count').value = prefs.count;
 const showDist = () => $('distV').textContent = dist.value;
 showDist();
 dist.addEventListener('input', () => { showDist(); savePrefs() });
-['style','dir','count'].forEach(id => $(id).addEventListener('change', savePrefs));
+['dir','count'].forEach(id => $(id).addEventListener('change', savePrefs));
+function applyRange(keep){
+  const [mn, mx, def] = mode($('style').value).range;
+  dist.min = mn; dist.max = mx;
+  const v = +dist.value;
+  if(!keep || v < mn || v > mx) dist.value = def;
+  showDist();
+}
+if(!MODES[$('style').value]) $('style').value = 'gravel';
+{ const [mn, mx] = mode($('style').value).range; dist.min = mn; dist.max = mx; if(prefs.dist) dist.value = prefs.dist }
+applyRange(true);
+$('style').addEventListener('change', () => { applyRange(false); savePrefs() });
 function savePrefs(){ store.set('grf-prefs', {start, dist:dist.value, style:$('style').value, dir:$('dir').value, count:$('count').value}) }
 
 function status(msg, err){ const s = $('status'); s.textContent = msg; s.className = err ? 'err' : '' }
@@ -249,7 +268,7 @@ function loopPoints(s, km, brg, sign, factor, n = 4){
 let goodProfile = {};
 async function route(wps, style){
   const ll = wps.map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join('|');
-  const list = goodProfile[style] ? [goodProfile[style]] : PROFILES[style];
+  const list = goodProfile[style] ? [goodProfile[style]] : mode(style).profiles;
   let lastErr;
   for(const prof of list){
     try{
@@ -303,10 +322,11 @@ function analyze(gj, target, style){
   const total = cum[cum.length-1] || 1;
   const pct = {}; for(const c in len) pct[c] = len[c]/total*100;
   const km = (+p['track-length'] || total)/1000;
-  const w = WEIGHTS[style];
+  const w = mode(style).w;
   let score = 0; for(const c in pct) score += pct[c]*w[c];
   score -= Math.abs(km - target)/target*100*.6;
-  return {coords, cats, cum, pct, km, ascent:+p['filtered ascend'] || 0, time:+p['total-time'] || 0, score};
+  const ascent = +p['filtered ascend'] || 0;
+  return {coords, cats, cum, pct, km, ascent, time:km/mode(style).kmh*3600 + ascent*3.6, score};
 }
 
 async function pool(tasks, n){
@@ -371,7 +391,7 @@ function renderResults(){
     li.className = 'res' + (r === selected ? ' on' : '');
     li.tabIndex = 0;
     li.innerHTML = `<h3><span>Option ${i+1}</span><span>${r.km.toFixed(1)} km</span></h3>
-      <div class="meta">↑ ${Math.round(r.ascent)} m · about ${fmtTime(r.time)} · gravel ${Math.round(r.pct.gravel + r.pct.trail)}% · main roads ${Math.round(r.pct.main)}%</div>
+      <div class="meta">↑ ${Math.round(r.ascent)} m · about ${fmtTime(r.time)} · ${mode(r.style).statLabel} ${Math.round(mode(r.style).stat.reduce((t, c) => t + r.pct[c], 0))}% · main roads ${Math.round(r.pct.main)}%</div>
       ${bar(r.pct)}`;
     li.onclick = () => select(r);
     li.onkeydown = e => { if(e.key === 'Enter') select(r) };
@@ -442,7 +462,7 @@ function drawElev(r){
 
 function gpxXml(r, name){
   const pts = r.coords.map(c => `<trkpt lat="${c[1]}" lon="${c[0]}">${c[2] != null ? `<ele>${c[2]}</ele>` : ''}</trkpt>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Gravel Route Finder" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(name)}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Cycle Route Finder" xmlns="http://www.topografix.com/GPX/1/1">\n<trk><name>${esc(name)}</name><trkseg>\n${pts}\n</trkseg></trk>\n</gpx>`;
 }
 const gpxName = name => name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') + '.gpx';
 function downloadGpx(r, name, msg){
