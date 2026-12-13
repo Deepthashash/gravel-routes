@@ -63,6 +63,9 @@ body.riding #app{grid-template-rows:100vh;grid-template-columns:minmax(0,1fr)}
 #rideMsg.off{background:#d62839}
 #rideBar{position:fixed;bottom:0;left:0;right:0;z-index:1000;background:var(--card);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:0 -4px 16px #0004}
 #rideStats{flex:1 1 160px;font-weight:600}
+#mapBtns{position:fixed;right:12px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:1000;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#mapBtns button{box-shadow:0 2px 10px #0006;font-weight:600}
+#recenter{background:#1a73e8;border-color:#1a73e8;color:#fff}
 #rideBar label{margin:0;display:flex;gap:6px;align-items:center}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -131,6 +134,10 @@ body.riding #app{grid-template-rows:100vh;grid-template-columns:minmax(0,1fr)}
     <span id="rideStats"></span>
     <label><input type="checkbox" id="voice" checked> Voice</label>
     <button id="stopRide">Stop</button>
+  </div>
+  <div id="mapBtns">
+    <button id="overview">Whole route</button>
+    <button id="recenter" hidden>Re-center</button>
   </div>
 </div>
 
@@ -510,7 +517,8 @@ function say(t){ if(!$('voice').checked) return; try{ speechSynthesis.cancel(); 
 const buzz = p => { try{ navigator.vibrate && navigator.vibrate(p) }catch(e){} };
 function startRide(r){
   if(!navigator.geolocation){ status('GPS isn\'t available in this browser.', true); return }
-  ride = {r, turns:findTurns(r), idx:0, spoken:{}, off:false, wake:null, watch:null, dot:null};
+  ride = {r, turns:findTurns(r), idx:0, spoken:{}, off:false, wake:null, watch:null, dot:null, follow:true, last:null};
+  $('recenter').hidden = true;
   document.body.classList.add('riding'); $('ride').hidden = false;
   setTimeout(() => map.invalidateSize(), 60);
   rideMsg('Waiting for GPS…'); $('rideStats').textContent = `${r.km.toFixed(1)} km loop`;
@@ -531,6 +539,26 @@ function stopRide(){
   setTimeout(() => { map.invalidateSize(); if(selected) map.fitBounds(L.latLngBounds(selected.coords.map(c => [c[1], c[0]])), {padding:[20,20]}) }, 60);
 }
 $('stopRide').onclick = stopRide;
+// Follow mode: the map tracks you until you pan or zoom yourself; then it stays put until Re-center.
+let autoMove = false;
+function follow(zoom){
+  if(!ride || !ride.last) return;
+  autoMove = true;
+  map.setView([ride.last[1], ride.last[0]], zoom || map.getZoom(), {animate:false});
+  autoMove = false;
+}
+function unfollow(){ if(!ride || !ride.follow) return; ride.follow = false; $('recenter').hidden = false }
+map.on('dragstart zoomstart', () => { if(ride && !autoMove) unfollow() });
+map.getContainer().addEventListener('touchstart', e => { if(ride && e.touches.length > 1) unfollow() }, {passive:true});
+map.getContainer().addEventListener('wheel', () => { if(ride) unfollow() }, {passive:true});
+$('recenter').onclick = () => { if(!ride) return; ride.follow = true; $('recenter').hidden = true; follow(Math.max(map.getZoom(), 15)) };
+$('overview').onclick = () => {
+  if(!ride) return;
+  unfollow();
+  autoMove = true;
+  map.fitBounds(L.latLngBounds(ride.r.coords.map(c => [c[1], c[0]])), {paddingTopLeft:[20,120], paddingBottomRight:[20,110]});
+  autoMove = false;
+};
 function nearest(me, r, from, to){
   let best = -1, bd = Infinity;
   for(let i = Math.max(0, from); i < Math.min(r.coords.length, to); i++){ const d = hav(me, r.coords[i]); if(d < bd){ bd = d; best = i } }
@@ -541,7 +569,9 @@ function onPos(p){
   const r = ride.r, me = [p.coords.longitude, p.coords.latitude];
   if(!ride.dot) ride.dot = L.circleMarker([me[1], me[0]], {radius:10, color:'#fff', weight:3, fillColor:'#1a73e8', fillOpacity:1}).addTo(map);
   else ride.dot.setLatLng([me[1], me[0]]);
-  map.setView([me[1], me[0]], Math.max(map.getZoom(), 16), {animate:false});
+  const first = !ride.last;
+  ride.last = me;
+  if(ride.follow) follow(first ? 16 : null);
   let [best, bd] = nearest(me, r, ride.idx-50, ride.idx+400);
   if(bd > 150){ [best, bd] = nearest(me, r, ride.idx-50, r.coords.length); }
   if(bd > 150 && ride.idx < 50){ [best, bd] = nearest(me, r, 0, r.coords.length) }
