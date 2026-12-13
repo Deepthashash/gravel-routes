@@ -58,15 +58,29 @@ summary{font-weight:600;cursor:pointer;min-height:32px}
 [hidden]{display:none!important}
 #detail .acts .wide{grid-column:1/-1;background:var(--forest);border-color:var(--forest);color:#fff;font-weight:800;font-size:18px}
 body.riding #panel{display:none}
+body.riding .leaflet-control-rotate,body.riding .leaflet-control-zoom,body.riding .leaflet-control-layers{display:none}
 body.riding #app{grid-template-rows:100vh;grid-template-columns:minmax(0,1fr)}
-#rideMsg{position:fixed;top:12px;left:12px;right:12px;z-index:1000;background:var(--forest);color:#fff;font-weight:800;font-size:22px;line-height:1.2;padding:14px 16px;border-radius:14px;box-shadow:0 4px 16px #0005}
-#rideMsg.off{background:#d62839}
-#rideBar{position:fixed;bottom:0;left:0;right:0;z-index:1000;background:var(--card);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;flex-wrap:wrap;box-shadow:0 -4px 16px #0004}
-#rideStats{flex:1 1 160px;font-weight:600}
-#mapBtns{position:fixed;right:12px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:1000;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#rideMsg{position:fixed;top:10px;left:10px;right:10px;z-index:1001;background:#1f4d33;color:#fff;display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:14px;box-shadow:0 4px 16px #0006}
+#rideMsg.off{background:#c5221f}
+#rideMsg.done{background:#188038}
+#rideIcon svg{width:58px;height:58px;display:block}
+#rideDist{font-size:30px;font-weight:800;line-height:1.05}
+#rideMain{font-size:19px;font-weight:600;line-height:1.2}
+#rideThen{position:fixed;left:18px;z-index:1000;background:#163a26;color:#fff;font-weight:700;padding:4px 12px 6px;border-radius:0 0 12px 12px;display:flex;gap:6px;align-items:center}
+#rideThen svg{width:28px;height:28px}
+#mapBtns{position:fixed;right:12px;bottom:calc(104px + env(safe-area-inset-bottom));z-index:1000;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
 #mapBtns button{box-shadow:0 2px 10px #0006;font-weight:600}
-#recenter{background:#1a73e8;border-color:#1a73e8;color:#fff}
+#compass{width:52px;height:52px;border-radius:50%;padding:0;display:grid;place-items:center}
+#recenter{position:fixed;left:12px;bottom:calc(104px + env(safe-area-inset-bottom));z-index:1000;background:#1a73e8;border-color:#1a73e8;color:#fff;font-weight:700;border-radius:24px;padding:8px 18px;box-shadow:0 2px 10px #0006}
+#rideBar{position:fixed;bottom:0;left:0;right:0;z-index:1000;background:var(--card);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:12px;align-items:center;box-shadow:0 -4px 16px #0004}
+#rideBar .eta{flex:1}
+#rideEta{display:block;font-size:24px;color:light-dark(#188038,#5bd17f);line-height:1.1}
+#rideLeft{font-size:14px;color:var(--mute)}
+#rideSpeed{font-size:22px;font-weight:800;text-align:center;line-height:1}
+#rideSpeed small{display:block;font-size:11px;font-weight:600;color:var(--mute)}
 #rideBar label{margin:0;display:flex;gap:6px;align-items:center}
+.puck{background:none;border:0}
+.puck svg{filter:drop-shadow(0 1px 3px #0007)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -129,19 +143,23 @@ body.riding #app{grid-template-rows:100vh;grid-template-columns:minmax(0,1fr)}
   </section>
 </div>
 <div id="ride" hidden>
-  <div id="rideMsg">Waiting for GPS…</div>
+  <div id="rideMsg"><div id="rideIcon"></div><div class="txt"><div id="rideDist"></div><div id="rideMain">Waiting for GPS…</div></div></div>
+  <div id="rideThen" hidden></div>
+  <div id="mapBtns">
+    <button id="compass" aria-label="Switch between heading up and north up"><svg viewBox="0 0 48 48" width="30" height="30"><g id="needle"><path d="M24 6l7 18H17z" fill="#d62839"/><path d="M24 42l-7-18h14z" fill="currentColor" opacity=".55"/></g></svg></button>
+    <button id="overview">Whole route</button>
+  </div>
+  <button id="recenter" hidden>Re-center</button>
   <div id="rideBar">
-    <span id="rideStats"></span>
+    <div class="eta"><b id="rideEta">--:--</b><span id="rideLeft"></span></div>
+    <div id="rideSpeed"></div>
     <label><input type="checkbox" id="voice" checked> Voice</label>
     <button id="stopRide">Stop</button>
-  </div>
-  <div id="mapBtns">
-    <button id="overview">Whole route</button>
-    <button id="recenter" hidden>Re-center</button>
   </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.6.2/dist/leaflet-rotate.js"></script>
 <script>
 {
 const $ = id => document.getElementById(id);
@@ -177,7 +195,7 @@ let start = prefs.start || {lat:6.8771, lon:79.9899, name:'Athurugiriya'};
 let routes = [], selected = null, busy = false;
 
 // ---------- map ----------
-const map = L.map('map', {zoomControl:true}).setView([start.lat, start.lon], 12);
+const map = L.map('map', {zoomControl:true, rotate:true, touchRotate:true, rotateControl:{closeOnZeroBearing:true}, bearing:0}).setView([start.lat, start.lon], 12);
 const base = {
   'CyclOSM (shows surfaces)': L.tileLayer('https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png', {maxZoom:20, attribution:'© OpenStreetMap contributors, CyclOSM'}),
   'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© OpenStreetMap contributors'}),
@@ -279,7 +297,7 @@ async function route(wps, style){
   let lastErr;
   for(const prof of list){
     try{
-      const r = await fetch(`https://brouter.de/brouter?lonlats=${ll}&profile=${prof}&alternativeidx=0&format=geojson`);
+      const r = await fetch(`https://brouter.de/brouter?lonlats=${ll}&profile=${prof}&alternativeidx=0&format=geojson&timode=3`);
       const txt = await r.text();
       if(!r.ok || txt.trim()[0] !== '{') throw new Error(txt.slice(0,200) || ('HTTP ' + r.status));
       goodProfile[style] = prof;
@@ -333,7 +351,7 @@ function analyze(gj, target, style){
   let score = 0; for(const c in pct) score += pct[c]*w[c];
   score -= Math.abs(km - target)/target*100*.6;
   const ascent = +p['filtered ascend'] || 0;
-  return {coords, cats, cum, pct, km, ascent, time:km/mode(style).kmh*3600 + ascent*3.6, score};
+  return {coords, cats, cum, pct, km, ascent, hints:p.voicehints, time:km/mode(style).kmh*3600 + ascent*3.6, score};
 }
 
 async function pool(tasks, n){
@@ -345,7 +363,7 @@ async function pool(tasks, n){
 $('find').onclick = async () => {
   if(busy) return;
   busy = true; $('find').disabled = true;
-  routes = []; selected = null; routeLayer.clearLayers(); $('results').innerHTML = ''; $('detail').innerHTML = '';
+  routes = []; selected = null; routeLayer.clearLayers(); arrowLayer.clearLayers(); $('results').innerHTML = ''; $('detail').innerHTML = '';
   const target = +dist.value, style = $('style').value, count = +$('count').value, dir = $('dir').value;
   const base = dir === 'any' ? Math.random()*360 : +dir;
   const spread = dir === 'any' ? 360/count : 90/Math.max(count-1, 1);
@@ -409,7 +427,7 @@ function renderResults(){
 
 function drawAll(){
   routeLayer.clearLayers();
-  routes.forEach(r => { if(r !== selected) L.polyline(r.coords.map(c => [c[1], c[0]]), {color:'#555', weight:3, opacity:.35}).on('click', () => select(r)).addTo(routeLayer) });
+  routes.forEach(r => { if(r !== selected && !ride) L.polyline(r.coords.map(c => [c[1], c[0]]), {color:'#555', weight:3, opacity:.35}).on('click', () => select(r)).addTo(routeLayer) });
   if(!selected) return;
   const r = selected; let segStart = 1;
   for(let m = 2; m <= r.coords.length; m++){
@@ -448,6 +466,7 @@ function select(r){
   $('rideBtn').onclick = () => startRide(r);
   $('save').onclick = () => saveRoute(r, name);
   drawElev(r);
+  drawArrows(r); showArrows();
 }
 
 function drawElev(r){
@@ -497,99 +516,339 @@ function bearing(a, b){
   const la1 = rad(a[1]), la2 = rad(b[1]), dl = rad(b[0]-a[0]);
   return (deg(Math.atan2(Math.sin(dl)*Math.cos(la2), Math.cos(la1)*Math.sin(la2) - Math.sin(la1)*Math.cos(la2)*Math.cos(dl))) + 360) % 360;
 }
+const angDiff = (a, b) => ((b - a + 540) % 360) - 180;
 function idxAt(r, d){ let lo = 0, hi = r.cum.length-1; while(lo < hi){ const m = (lo+hi) >> 1; if(r.cum[m] < d) lo = m+1; else hi = m } return lo }
+// Point on the route at distance d (metres from the start), interpolated between track points.
+function pointAt(r, d){
+  const n = r.coords.length, tot = r.cum[n-1];
+  d = Math.max(0, Math.min(tot, d));
+  const i = Math.max(1, idxAt(r, d)), a = r.coords[i-1], b = r.coords[i];
+  const seg = r.cum[i] - r.cum[i-1] || 1, t = (d - r.cum[i-1]) / seg;
+  return [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t];
+}
+function routeBearing(r, d){ return bearing(pointAt(r, d-10), pointAt(r, d+25)) }
+function turnDelta(r, d){ return angDiff(bearing(pointAt(r, d-30), pointAt(r, d)), bearing(pointAt(r, d), pointAt(r, d+30))) }
+function turnText(delta){
+  const a = Math.abs(delta), side = delta > 0 ? 'right' : 'left';
+  if(a > 150) return 'Make a U-turn';
+  if(a > 110) return 'Sharp ' + side;
+  if(a < 55) return 'Bear ' + side;
+  return 'Turn ' + side;
+}
+// Turns: BRouter's junction-aware voice hints when it sends them, plus any sharp bend they missed.
 function findTurns(r){
-  const turns = [], n = r.coords.length, tot = r.cum[n-1];
+  if(r.turns) return r.turns;
+  const n = r.coords.length, tot = r.cum[n-1], out = [];
+  const near = d => out.some(t => Math.abs(t.d - d) < 35);
+  for(const h of (Array.isArray(r.hints) ? r.hints : [])){
+    if(!Array.isArray(h)) continue;
+    const i = +h[0], cmd = +h[1], exit = +h[2];
+    if(!(i > 0 && i < n-1)) continue;
+    const d = r.cum[i]; if(d < 25 || d > tot-25 || near(d)) continue;
+    const delta = turnDelta(r, d);
+    if((cmd === 14 || cmd === 15) && exit > 0) out.push({d, delta, round:true, text:`At the roundabout, take exit ${exit}`});
+    else if(Math.abs(delta) >= 25) out.push({d, delta, text:turnText(delta)});
+    else if(cmd === 8 || cmd === 9) out.push({d, delta:cmd === 8 ? -20 : 20, text:cmd === 8 ? 'Keep left' : 'Keep right'});
+  }
+  const cand = [];
   for(let i = 1; i < n-1; i++){
     const d = r.cum[i]; if(d < 30 || d > tot-30) continue;
-    const ia = Math.min(idxAt(r, d-30), i-1), ic = Math.max(idxAt(r, d+30), i+1);
-    const delta = ((bearing(r.coords[i], r.coords[ic]) - bearing(r.coords[ia], r.coords[i]) + 540) % 360) - 180;
-    if(Math.abs(delta) < 45) continue;
-    const last = turns[turns.length-1];
-    if(last && d - last.d < 40){ if(Math.abs(delta) > Math.abs(last.delta)) Object.assign(last, {i, d, delta}) }
-    else turns.push({i, d, delta});
+    const delta = turnDelta(r, d);
+    if(Math.abs(delta) < 50) continue;
+    const last = cand[cand.length-1];
+    if(last && d - last.d < 40){ if(Math.abs(delta) > Math.abs(last.delta)) Object.assign(last, {d, delta}) }
+    else cand.push({d, delta});
   }
-  return turns.map(t => ({...t, text: Math.abs(t.delta) > 150 ? 'Make a U-turn' : t.delta > 0 ? (t.delta > 110 ? 'Sharp right' : 'Turn right') : (t.delta < -110 ? 'Sharp left' : 'Turn left')}));
+  cand.forEach(c => { if(!near(c.d)) out.push({d:c.d, delta:c.delta, text:turnText(c.delta)}) });
+  out.sort((a, b) => a.d - b.d);
+  out.forEach((t, k) => t.k = k);
+  return r.turns = out;
 }
-let ride = null;
-function rideMsg(t, off){ const m = $('rideMsg'); m.textContent = t; m.className = off ? 'off' : '' }
-function say(t){ if(!$('voice').checked) return; try{ speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(t)) }catch(e){} }
+
+// Turn arrows drawn on the map: a white chevron that follows the road through the turn.
+map.createPane('arrows', map.getPane('rotatePane') || undefined).style.zIndex = 450;
+const arrowLayer = L.layerGroup();
+function drawArrows(r){
+  arrowLayer.clearLayers();
+  if(!r) return;
+  for(const t of findTurns(r)){
+    const pts = [];
+    for(let d = t.d - 40; d <= t.d + 34; d += 4) pts.push(pointAt(r, d));
+    const tip = pts[pts.length-1], brg = bearing(pts[pts.length-2], tip);
+    const geo = p => ({lat:p[1], lon:p[0]}), ll = p => [p.lat, p.lon];
+    const base = dest(geo(tip), brg + 180, .014);
+    const head = [ll(dest(geo(tip), brg, .004)), ll(dest(base, brg - 90, .011)), ll(dest(base, brg + 90, .011))];
+    const line = pts.slice(0, -2).map(p => [p[1], p[0]]).concat([[base.lat, base.lon]]);
+    L.polyline(line, {pane:'arrows', color:'#1b1b1b', weight:15, opacity:.85, lineCap:'butt', interactive:false}).addTo(arrowLayer);
+    L.polygon(head, {pane:'arrows', color:'#1b1b1b', weight:3, fillColor:'#fff', fillOpacity:1, interactive:false}).addTo(arrowLayer);
+    L.polyline(line, {pane:'arrows', color:'#fff', weight:9, lineCap:'butt', interactive:false}).addTo(arrowLayer);
+  }
+}
+const showArrows = () => { if(map.getZoom() >= 15 && (selected || ride)) arrowLayer.addTo(map); else arrowLayer.remove() };
+map.on('zoomend', showArrows);
+
+// Banner icon: an arrow bent by the turn angle, or a roundabout / U-turn symbol.
+function icon(t){
+  if(!t) return '<svg viewBox="0 0 64 64"><path d="M32 56V12M18 26l14-14 14 14" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  if(t.round) return '<svg viewBox="0 0 64 64"><circle cx="32" cy="34" r="11" fill="none" stroke="#fff" stroke-width="6"/><path d="M32 60V45M43 26l9-9M44 15h9v9" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const a = Math.max(-150, Math.min(150, t.delta)) * Math.PI/180;
+  if(Math.abs(t.delta) > 150){
+    const flip = t.delta > 0 ? ' transform="matrix(-1 0 0 1 64 0)"' : '';
+    return `<svg viewBox="0 0 64 64"><g${flip}><path d="M40 58V28a8 8 0 0 0-16 0v12" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M14 36l10 11 10-11z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></g></svg>`;
+  }
+  const ex = 32 + 20*Math.sin(a), ey = 30 - 20*Math.cos(a);
+  const ux = Math.sin(a), uy = -Math.cos(a), px = -uy, py = ux;
+  const tip = [ex + ux*4, ey + uy*4], l = [ex - ux*8 + px*10, ey - uy*8 + py*10], rr = [ex - ux*8 - px*10, ey - uy*8 - py*10];
+  return `<svg viewBox="0 0 64 64"><path d="M32 58V30L${(ex - ux*4).toFixed(1)} ${(ey - uy*4).toFixed(1)}" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><path d="M${l[0].toFixed(1)} ${l[1].toFixed(1)}L${tip[0].toFixed(1)} ${tip[1].toFixed(1)}L${rr[0].toFixed(1)} ${rr[1].toFixed(1)}Z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>`;
+}
+const fmtDist = m => m >= 1000 ? (m/1000).toFixed(m < 10000 ? 1 : 0) + ' km' : (m < 100 ? Math.max(10, Math.round(m/10)*10) : Math.round(m/50)*50) + ' m';
+const sayDist = m => m >= 1000 ? (m/1000).toFixed(1).replace('.0', '') + ' kilometres' : (m < 100 ? Math.round(m/10)*10 : Math.round(m/50)*50) + ' metres';
+
+let ride = null, autoMove = false;
+function banner(kind, dist, main, t){
+  const m = $('rideMsg');
+  m.className = kind || '';
+  $('rideIcon').innerHTML = kind === 'off' ? '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="none" stroke="#fff" stroke-width="6"/><path d="M32 18v18M32 44v2" stroke="#fff" stroke-width="7" stroke-linecap="round"/></svg>'
+    : kind === 'done' ? '<svg viewBox="0 0 64 64"><path d="M14 34l12 12 24-28" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>' : icon(t);
+  $('rideDist').textContent = dist || '';
+  $('rideMain').textContent = main;
+}
+function thenStrip(t){
+  const el = $('rideThen');
+  if(!t){ el.hidden = true; return }
+  el.hidden = false;
+  el.innerHTML = `<span>Then</span>${icon(t)}`;
+  el.style.top = ($('rideMsg').getBoundingClientRect().bottom - 2) + 'px';
+}
+function say(t){ if(!$('voice').checked) return; try{ speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = 'en-GB'; speechSynthesis.speak(u) }catch(e){} }
 const buzz = p => { try{ navigator.vibrate && navigator.vibrate(p) }catch(e){} };
+
+const puckIcon = L.divIcon({className:'puck', iconSize:[46,46], iconAnchor:[23,23],
+  html:'<svg viewBox="0 0 46 46" width="46" height="46"><circle cx="23" cy="23" r="21" fill="#1a73e8" fill-opacity=".18"/><path d="M23 6l12 30-12-7-12 7z" fill="#1a73e8" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>'});
+
 function startRide(r){
   if(!navigator.geolocation){ status('GPS isn\'t available in this browser.', true); return }
-  ride = {r, turns:findTurns(r), idx:0, spoken:{}, off:false, wake:null, watch:null, dot:null, follow:true, last:null};
-  $('recenter').hidden = true;
-  document.body.classList.add('riding'); $('ride').hidden = false;
-  setTimeout(() => map.invalidateSize(), 60);
-  rideMsg('Waiting for GPS…'); $('rideStats').textContent = `${r.km.toFixed(1)} km loop`;
-  try{ navigator.wakeLock.request('screen').then(w => { if(ride) ride.wake = w }).catch(() => {}) }catch(e){}
-  say('Starting ride');
+  findTurns(r);
+  ride = {r, idx:0, done:0, maxDone:0, spoken:{}, off:0, offSince:0, follow:true, pref:'heading', last:null, raw:null,
+    heading:null, view:0, speed:0, lastFix:null, wake:null, watch:null, puck:null, doneLine:null, rejoin:null, rejoinFrom:null,
+    rejoinAt:0, fetching:false, wrong:false, finished:false, started:Date.now(), climbLeft:[]};
+  // climb still ahead from each track point
+  const n = r.coords.length, cl = new Array(n).fill(0);
+  for(let i = n-2; i >= 0; i--){ const a = r.coords[i][2], b = r.coords[i+1][2]; cl[i] = cl[i+1] + (a != null && b != null && b > a ? b - a : 0) }
+  ride.climbLeft = cl;
+  document.body.classList.add('riding'); $('ride').hidden = false; $('recenter').hidden = true; $('rideThen').hidden = true;
+  drawAll();
+  setTimeout(() => { map.invalidateSize(); drawArrows(r); showArrows() }, 60);
+  banner('', '', 'Waiting for GPS…', null);
+  $('rideEta').textContent = '--:--'; $('rideLeft').textContent = `${r.km.toFixed(1)} km`; $('rideSpeed').textContent = '';
+  wake();
+  updateCompass();
+  say('Starting route');
   ride.watch = navigator.geolocation.watchPosition(onPos,
-    () => rideMsg('No GPS. Allow location access for this page.', true),
-    {enableHighAccuracy:true, maximumAge:2000, timeout:30000});
+    () => banner('off', '', 'No GPS. Allow location access for this page.'),
+    {enableHighAccuracy:true, maximumAge:1000, timeout:30000});
 }
+function wake(){ try{ navigator.wakeLock.request('screen').then(w => { if(ride) ride.wake = w }).catch(() => {}) }catch(e){} }
+document.addEventListener('visibilitychange', () => { if(ride && document.visibilityState === 'visible') wake() });
 function stopRide(){
   if(!ride) return;
   navigator.geolocation.clearWatch(ride.watch);
   try{ ride.wake && ride.wake.release() }catch(e){}
-  if(ride.dot) ride.dot.remove();
+  [ride.puck, ride.doneLine, ride.rejoin].forEach(l => l && l.remove());
   try{ speechSynthesis.cancel() }catch(e){}
   ride = null;
+  drawAll();
   document.body.classList.remove('riding'); $('ride').hidden = true;
-  setTimeout(() => { map.invalidateSize(); if(selected) map.fitBounds(L.latLngBounds(selected.coords.map(c => [c[1], c[0]])), {padding:[20,20]}) }, 60);
+  autoMove = true;
+  try{ map.setPitch(0); map.setBearing(0) }catch(e){}
+  autoMove = false;
+  setTimeout(() => { map.invalidateSize(); if(selected) map.fitBounds(L.latLngBounds(selected.coords.map(c => [c[1], c[0]])), {padding:[20,20]}); showArrows() }, 60);
 }
 $('stopRide').onclick = stopRide;
-// Follow mode: the map tracks you until you pan or zoom yourself; then it stays put until Re-center.
-let autoMove = false;
-function follow(zoom){
-  if(!ride || !ride.last) return;
+
+// ----- camera -----
+function camera(first){
+  if(!ride || !ride.last || !ride.follow) return;
   autoMove = true;
-  map.setView([ride.last[1], ride.last[0]], zoom || map.getZoom(), {animate:false});
+  try{
+    const z = first ? 17 : map.getZoom();
+    if(ride.pref === 'heading' && ride.heading != null){
+      // keep you in the lower part of the screen so you see more road ahead
+      const mpp = 156543.03 * Math.cos(rad(ride.last[1])) / 2 ** z;
+      const ahead = dest({lat:ride.last[1], lon:ride.last[0]}, ride.view, map.getSize().y * .22 * mpp / 1000);
+      // leaflet-rotate turns north clockwise by the bearing, so heading-up needs the negative heading
+      map.setBearing((360 - ride.view) % 360);
+      if(map.getPitch() !== 40) map.setPitch(40);
+      map.setView([ahead.lat, ahead.lon], z, {animate:false});
+    } else {
+      if(map.getBearing() !== 0) map.setBearing(0);
+      if(map.getPitch() !== 0) map.setPitch(0);
+      map.setView([ride.last[1], ride.last[0]], z, {animate:false});
+    }
+  }catch(e){}
   autoMove = false;
+  updateCompass();
 }
 function unfollow(){ if(!ride || !ride.follow) return; ride.follow = false; $('recenter').hidden = false }
-map.on('dragstart zoomstart', () => { if(ride && !autoMove) unfollow() });
-map.getContainer().addEventListener('touchstart', e => { if(ride && e.touches.length > 1) unfollow() }, {passive:true});
+map.on('dragstart zoomstart rotate pitch', () => { if(ride && !autoMove) unfollow() });
+map.on('rotate', updateCompass);
 map.getContainer().addEventListener('wheel', () => { if(ride) unfollow() }, {passive:true});
-$('recenter').onclick = () => { if(!ride) return; ride.follow = true; $('recenter').hidden = true; follow(Math.max(map.getZoom(), 15)) };
+function updateCompass(){
+  const b = map.getBearing ? map.getBearing() : 0;
+  $('needle').setAttribute('transform', `rotate(${b} 24 24)`);
+  $('compass').title = ride && ride.pref === 'heading' ? 'Heading up (tap for north up)' : 'North up (tap for heading up)';
+}
+$('recenter').onclick = () => { if(!ride) return; ride.follow = true; $('recenter').hidden = true; camera(false) };
+$('compass').onclick = () => {
+  if(!ride) return;
+  ride.pref = ride.pref === 'heading' ? 'north' : 'heading';
+  ride.follow = true; $('recenter').hidden = true;
+  camera(false);
+  status(ride.pref === 'heading' ? 'Map turns with you' : 'North up');
+};
 $('overview').onclick = () => {
   if(!ride) return;
   unfollow();
   autoMove = true;
-  map.fitBounds(L.latLngBounds(ride.r.coords.map(c => [c[1], c[0]])), {paddingTopLeft:[20,120], paddingBottomRight:[20,110]});
+  try{ map.setPitch(0) }catch(e){}
+  map.fitBounds(L.latLngBounds(ride.r.coords.map(c => [c[1], c[0]])), {paddingTopLeft:[20,140], paddingBottomRight:[20,120]});
   autoMove = false;
 };
-function nearest(me, r, from, to){
-  let best = -1, bd = Infinity;
-  for(let i = Math.max(0, from); i < Math.min(r.coords.length, to); i++){ const d = hav(me, r.coords[i]); if(d < bd){ bd = d; best = i } }
-  return [best, bd];
+
+// ----- position on route -----
+function project(p, a, b){
+  const k = Math.cos(rad(p[1])), ax = (a[0]-p[0])*k, ay = a[1]-p[1], bx = (b[0]-p[0])*k, by = b[1]-p[1], dx = bx-ax, dy = by-ay;
+  const t = Math.max(0, Math.min(1, -(ax*dx + ay*dy) / (dx*dx + dy*dy || 1e-18)));
+  const pt = [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t];
+  return {pt, t, d:hav(p, pt)};
 }
+function locate(me, r, from, to){
+  let best = null;
+  for(let i = Math.max(1, from); i < Math.min(r.coords.length, to); i++){
+    const q = project(me, r.coords[i-1], r.coords[i]);
+    if(!best || q.d < best.d) best = {...q, i, along:r.cum[i-1] + q.t*(r.cum[i] - r.cum[i-1])};
+  }
+  return best;
+}
+
+async function rejoin(me){
+  const r = ride.r;
+  if(ride.fetching || Date.now() - ride.rejoinAt < 12000 && ride.rejoinFrom && hav(me, ride.rejoinFrom) < 120) return;
+  ride.fetching = true; ride.rejoinAt = Date.now(); ride.rejoinFrom = me;
+  const target = ride.maxDone < 100 ? r.coords[0] : pointAt(r, ride.done + 150);
+  try{
+    const {gj} = await route([{lat:me[1], lon:me[0]}, {lat:target[1], lon:target[0]}], r.style);
+    if(!ride) return;
+    const line = gj.features[0].geometry.coordinates.map(c => [c[1], c[0]]);
+    if(ride.rejoin) ride.rejoin.setLatLngs(line);
+    else ride.rejoin = L.polyline(line, {color:'#1a73e8', weight:7, dashArray:'2 12', lineCap:'round'}).addTo(map);
+    ride.rejoinLen = +gj.features[0].properties['track-length'] || 0;
+  }catch(e){}
+  if(ride) ride.fetching = false;
+}
+function clearRejoin(){ if(ride.rejoin){ ride.rejoin.remove(); ride.rejoin = null } ride.rejoinFrom = null; ride.rejoinLen = 0 }
+
 function onPos(p){
   if(!ride) return;
-  const r = ride.r, me = [p.coords.longitude, p.coords.latitude];
-  if(!ride.dot) ride.dot = L.circleMarker([me[1], me[0]], {radius:10, color:'#fff', weight:3, fillColor:'#1a73e8', fillOpacity:1}).addTo(map);
-  else ride.dot.setLatLng([me[1], me[0]]);
-  const first = !ride.last;
-  ride.last = me;
-  if(ride.follow) follow(first ? 16 : null);
-  let [best, bd] = nearest(me, r, ride.idx-50, ride.idx+400);
-  if(bd > 150){ [best, bd] = nearest(me, r, ride.idx-50, r.coords.length); }
-  if(bd > 150 && ride.idx < 50){ [best, bd] = nearest(me, r, 0, r.coords.length) }
-  ride.idx = best;
-  const done = r.cum[best], tot = r.cum[r.cum.length-1], off = bd > 60;
-  if(off && !ride.off){ say('Off route'); buzz([300,150,300]) }
-  if(!off && ride.off) say('Back on route');
-  ride.off = off;
-  const nt = ride.turns.find(t => t.d > done + 5);
-  let msg;
-  if(off) msg = `Off route: ${Math.round(bd)} m from the line`;
-  else if(nt){
-    const dd = nt.d - done, m10 = Math.max(10, Math.round(dd/10)*10);
-    msg = dd < 1000 ? `${nt.text} in ${m10} m` : `Continue for ${(dd/1000).toFixed(1)} km`;
-    if(dd < 120 && !ride.spoken[nt.i]){ ride.spoken[nt.i] = 1; say(`${nt.text} in ${m10} metres`); buzz(200) }
-  } else msg = tot - done < 150 ? 'Back at the start. Nice ride!' : 'Follow the line to the finish';
-  rideMsg(msg, off);
-  $('rideStats').textContent = `${(done/1000).toFixed(1)} km done · ${((tot-done)/1000).toFixed(1)} km left`;
+  const r = ride.r, c = p.coords, now = Date.now(), me = [c.longitude, c.latitude];
+  if(ride.raw && c.accuracy > 50){ $('rideSpeed').textContent = 'Weak GPS'; return }
+  // speed: GPS value if it has one, else from movement
+  let v = c.speed;
+  if(v == null && ride.raw) v = hav(ride.raw, me) / Math.max(1, (now - ride.lastFix)/1000);
+  if(v != null) ride.speed = ride.speed ? ride.speed*.6 + v*.4 : v;
+  const moved = ride.raw ? hav(ride.raw, me) : 0;
+  const prevRaw = ride.raw;
+  ride.raw = me; ride.lastFix = now;
+
+  // where on the route are we? search forward from the last match first
+  let m = locate(me, r, ride.idx - 30, ride.idx + 400);
+  if(!m || m.d > 80) { const m2 = locate(me, r, ride.idx - 30, r.coords.length); if(m2 && (!m || m2.d < m.d)) m = m2 }
+  if((!m || m.d > 80) && ride.maxDone < 200){ const m3 = locate(me, r, 1, r.coords.length); if(m3 && (!m || m3.d < m.d)) m = m3 }
+  const onRoute = m && m.d <= 45;
+  if(m && (onRoute || m.d < 80)){ ride.idx = m.i; ride.done = m.along }
+
+  // heading: GPS course when moving, else the road direction, else movement
+  let h = null;
+  if(c.heading != null && !isNaN(c.heading) && (c.speed || 0) > 1.5) h = c.heading;
+  else if(onRoute) h = routeBearing(r, ride.done);
+  else if(prevRaw && moved > 6) h = bearing(prevRaw, me);
+  if(h != null){
+    ride.heading = h;
+    ride.view = ride.view == null ? h : (ride.view + angDiff(ride.view, h) * .5 + 360) % 360;
+  }
+
+  // puck: snapped onto the line when you're on it
+  const shown = onRoute ? m.pt : me;
+  ride.last = shown;
+  const first = !ride.puck;
+  if(first) ride.puck = L.marker([shown[1], shown[0]], {icon:puckIcon, interactive:false, keyboard:false, zIndexOffset:1000, rotateWithView:true, rotation:rad(ride.heading || 0)}).addTo(map);
+  else { ride.puck.setLatLng([shown[1], shown[0]]); if(ride.puck.setRotation) ride.puck.setRotation(rad(ride.heading || 0)) }
+
+  // ridden part in grey
+  const doneLL = r.coords.slice(0, ride.idx).map(q => [q[1], q[0]]);
+  if(onRoute) doneLL.push([shown[1], shown[0]]);
+  if(ride.doneLine) ride.doneLine.setLatLngs(doneLL);
+  else ride.doneLine = L.polyline(doneLL, {color:'#8d949c', weight:7, opacity:.95, interactive:false}).addTo(map);
+
+  camera(first);
+
+  const tot = r.cum[r.cum.length-1], done = ride.done;
+  // off route
+  if(!onRoute){
+    if(!ride.offSince) ride.offSince = now;
+    if(now - ride.offSince > 4000 || ride.maxDone < 100){
+      if(!ride.off){ ride.off = 1; say(ride.maxDone < 100 ? 'Head to the start of the route' : 'Off route. Follow the blue dotted line back.'); buzz([300,150,300]) }
+      rejoin(me);
+      const away = m ? m.d : 0;
+      banner('off', ride.rejoinLen ? fmtDist(ride.rejoinLen) : fmtDist(away), ride.maxDone < 100 ? 'Head to the start — follow the blue dots' : (ride.fetching && !ride.rejoin ? 'Off route. Finding a way back…' : 'Off route — follow the blue dots back'));
+      thenStrip(null); stats(); return;
+    }
+  } else {
+    ride.offSince = 0;
+    if(ride.off){ ride.off = 0; clearRejoin(); say('Back on route') }
+  }
+  // wrong way
+  ride.maxDone = Math.max(ride.maxDone, done);
+  if(onRoute && moved > 3 && ride.maxDone - done > 60){
+    if(!ride.wrong){ ride.wrong = true; say('Wrong way. Turn around.'); buzz([200,100,200,100,200]) }
+    banner('off', '', 'Wrong way — turn around', {delta:180});
+    thenStrip(null); stats(); return;
+  }
+  if(ride.maxDone - done < 20) ride.wrong = false;
+
+  // finished
+  if(ride.maxDone > tot*.8 && tot - done < 40){
+    if(!ride.finished){ ride.finished = true; say('You have arrived. Nice ride!'); buzz([100,80,100,80,300]) }
+    banner('done', fmtDist(tot), `Finished in ${fmtTime((now - ride.started)/1000)}`);
+    thenStrip(null); stats(); return;
+  }
+
+  // next turn
+  const turns = r.turns, k = turns.findIndex(t => t.d > done + 3), nt = turns[k], nt2 = turns[k+1];
+  if(nt){
+    const dd = nt.d - done, sp = ride.spoken[nt.k] || (ride.spoken[nt.k] = {});
+    banner('', fmtDist(dd), dd > 1500 ? 'Continue on this road' : nt.text, dd > 1500 ? null : nt);
+    const then = nt2 && nt2.d - nt.d < 120 ? nt2 : null;
+    thenStrip(dd < 400 ? then : null);
+    const gap = k > 0 ? nt.d - turns[k-1].d : nt.d;
+    if(dd <= 420 && dd > 220 && !sp.far && gap > 500){ sp.far = 1; say(`In ${sayDist(dd)}, ${nt.text.toLowerCase()}`) }
+    if(dd <= 150 && dd > 40 && !sp.near){ sp.near = 1; say(`In ${sayDist(dd)}, ${nt.text.toLowerCase()}` + (then ? `, then ${then.text.toLowerCase()}` : '')); buzz(150) }
+    if(dd <= 35 && !sp.now){ sp.now = 1; say(nt.text + (then ? `, then ${then.text.toLowerCase()}` : '')); buzz([150,80,150]) }
+  } else {
+    banner('', fmtDist(tot - done), 'Continue to the finish', null);
+    thenStrip(null);
+  }
+  stats();
+}
+function stats(){
+  const r = ride.r, tot = r.cum[r.cum.length-1], left = Math.max(0, tot - ride.done);
+  const kmh = ride.speed * 3.6;
+  const useKmh = kmh > 6 ? Math.min(kmh, mode(r.style).kmh * 1.6) : mode(r.style).kmh;
+  const secs = left/1000/useKmh*3600 + (ride.climbLeft[ride.idx] || 0)*3.6;
+  const eta = new Date(Date.now() + secs*1000);
+  $('rideEta').textContent = eta.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+  $('rideLeft').textContent = `${fmtTime(secs)} · ${(left/1000).toFixed(1)} km · ↑${Math.round(ride.climbLeft[ride.idx] || 0)} m`;
+  $('rideSpeed').innerHTML = kmh >= 1 ? `${Math.round(kmh)}<small>km/h</small>` : '';
 }
 
 // ---------- saved routes ----------
